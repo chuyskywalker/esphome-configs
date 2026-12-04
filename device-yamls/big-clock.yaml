@@ -1,6 +1,18 @@
 esphome:
   name: big-clock
   friendly_name: Big Clock
+  on_boot:
+    priority: 600   # runs before the display's own setup
+    then:
+      - lambda: |-
+          delay(2000);   // let the 5 V rail and the MAX7219s settle
+
+#  on_boot:
+#    priority: 600 # Runs after hardware setup, before Wi-Fi
+#    then:
+#      - max7219digit.turn_off
+#      - delay: 500ms
+#      - max7219digit.turn_on
 
 esp32:
   board: esp32dev
@@ -38,8 +50,10 @@ display:
     intensity: 5
     #rotate_chip: 180
     scroll_enable: false
+    update_interval: 1s
     lambda: |-
-      it.intensity(id(brightness).state);
+      float b = id(brightness).state;
+      it.intensity(std::isnan(b) ? 5 : (uint8_t)b);
       auto cur_time = id(hass_time).now();
       if (cur_time.is_valid()) {
         auto hour = cur_time.hour;
