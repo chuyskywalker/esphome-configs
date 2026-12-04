@@ -6,17 +6,33 @@ substitutions:
   gateway: 192.168.0.1
   subnet: 255.255.254.0
   api_key: !secret energy_monitor_api_encryption_key
+  # How often the modbus controller polls. It's started from on_boot below (not by modbus_controller itself)
+  # I have measured the full response (all 6 banks) taking around 3 seconds.
+  modbus_poll_interval: 5s
 
 esphome:
   name: ${name}
   friendly_name: ${friendly_name}
 
-  # This block delays initial sensor data publishing on boot
+  # This block delays initial sensor data publishing on boot by holding off the modbus polling itself:
+  # the modbus_controller below is set to `update_interval: never`, so it does not poll at all until this
+  # block starts it, after the delay.
+  #
+  # I do this to give the arm chips some time to spin up and get their house in order before the big-bad
+  # ESP32 comes stopping in over modbus demanding metrics.
   on_boot:
-    priority: -100.0  # Runs after WiFi, MQTT, and API connections are ready
+    priority: -100.0  # Runs once every component has finished its setup
     then:
+      - logger.log:
+          level: INFO  # (logger.log defaults to DEBUG, which the INFO log level above would hide)
+          format: "Boot delay started. Modbus polling has not started yet."
       - delay: 15s     # Wait 15 seconds for energy ICs to stabilize
-      - logger.log: "Boot delay finished. Allowing sensor publishing."
+      - component.resume:  # Start the poller, now with the real interval
+          id: modbod
+          update_interval: ${modbus_poll_interval}
+      - logger.log:
+          level: INFO
+          format: "Boot delay finished. Modbus polling started; values show up a few seconds from now."
 
 esp32:
   board: esp32-s3-devkitc-1
@@ -103,9 +119,9 @@ modbus:
 modbus_controller:
   - id: modbod
     address: 1
-    # I have measured the full response (all 6 banks) taking around 3 seconds.
-    update_interval: 5s
-    # update_interval: 60s
+    # Not polling yet! `never` means the poller is never started on its own; on_boot (see top of file) starts
+    # it after the boot delay, using ${modbus_poll_interval} (substitutions at the top).
+    update_interval: never
 
 sensor:
 
