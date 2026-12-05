@@ -242,7 +242,6 @@ binary_sensor:
       inverted: true
     filters:
       - delayed_on: 20ms
-    # Hard safety cutoff even if triggered outside the script
     on_press:
       - logger.log: "Forward reed switch triggered!"
 
@@ -261,7 +260,6 @@ binary_sensor:
       - logger.log: "Reverse reed switch triggered!"
 
 
-## TODO: Remove when swapped over to reed switches
 sensor:
 
   - platform: adc
