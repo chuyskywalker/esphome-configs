@@ -1,0 +1,112 @@
+substitutions:
+  name: minecraft-torch
+  friendly_name: Minecraft Torch
+  # Measured 1.2 V across 5.1 ohm at 5 V = ~235 mA at full duty.
+  # 60% averages ~140 mA, about 23 mA per LED.
+  # 75% about 29 mA per LED.
+  led_max_power: "75%"
+
+esphome:
+  name: ${name}
+  friendly_name: ${friendly_name}
+  on_boot:
+    priority: -100
+    then:
+      - light.turn_on:
+          id: torch
+          brightness: 100%
+          effect: Fire
+
+esp32:
+  board: seeed_xiao_esp32s3
+  framework:
+    type: esp-idf
+
+logger:
+
+api:
+  encryption:
+    key: !secret minecraft_torch_api_encryption_key
+  reboot_timeout: 0s   # keep running without Home Assistant
+
+ota:
+  - platform: esphome
+    encryption:
+
+wifi:
+  ssid: !secret wifi_ssid
+  password: !secret wifi_password
+  reboot_timeout: 0s   # keep flickering without Wi-Fi
+  ap:
+    ssid: "${name}-fallback"
+    password: !secret fallback_ap_pass
+
+captive_portal:
+
+binary_sensor:
+  - platform: gpio
+    id: torch_button
+    pin:
+      number: GPIO4        # silkscreen D3, button to GND
+      mode:
+        input: true
+        pullup: true
+      inverted: true
+    filters:
+      - delayed_on_off: 30ms
+    # latching switch: every click, in or out, advances one step
+    on_press:
+      - script.execute: next_mode
+    on_release:
+      - script.execute: next_mode
+
+script:
+  - id: next_mode
+    then:
+      - lambda: |-
+          // Off -> Fire -> Steady -> Off
+          auto call = id(torch).make_call();
+          if (!id(torch).remote_values.is_on()) {
+            call.set_state(true);
+            call.set_effect("Fire");
+          } else if (id(torch).get_effect_name() == "Fire") {
+            call.set_effect("None");
+          } else {
+            call.set_state(false);
+          }
+          call.perform();
+
+output:
+  - platform: ledc
+    id: torch_pwm
+    pin: GPIO2          # silkscreen D1
+    frequency: 4882Hz
+    max_power: ${led_max_power}
+
+light:
+  - platform: monochromatic
+    id: torch
+    name: Torch
+    output: torch_pwm
+    default_transition_length: 300ms
+    restore_mode: ALWAYS_OFF   # on_boot turns it on
+    effects:
+      - lambda:
+          name: Fire
+          update_interval: 40ms
+          lambda: |-
+            static float level = 0.85f;
+            static float target = 0.85f;
+
+            // frequent small wobbles, occasional deeper "gust"
+            if (random_float() < 0.20f) target = 0.75f + random_float() * 0.25f;
+            if (random_float() < 0.02f) target = 0.50f + random_float() * 0.15f;
+            level += (target - level) * 0.35f;
+
+            // scale the user's brightness without overwriting it
+            auto call = id(torch).turn_on();
+            call.set_publish(false);
+            call.set_save(false);
+            call.set_transition_length(0);
+            call.set_brightness(id(torch).remote_values.get_brightness() * level);
+            call.perform();
